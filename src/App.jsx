@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Navbar from "./components/Navbar";
 import Home from "./components/Home";
 import About from "./components/About";
@@ -20,6 +20,7 @@ function App() {
 
   const [active, setActive] = useState(sectionOrder[0]);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const sectionsRef = useRef([]);
 
   const handleNavigate = useCallback((key) => {
     const el = document.getElementById(key);
@@ -30,49 +31,70 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const sections = sectionOrder
-      .map((id) => document.getElementById(id))
-      .filter(Boolean);
+    const getNavHeight = () => {
+      const rootStyles = getComputedStyle(document.documentElement);
+      const value = parseFloat(rootStyles.getPropertyValue("--nav-h"));
+      return Number.isFinite(value) ? value : 0;
+    };
 
-    if (!sections.length) return;
+    const gatherSections = () => {
+      sectionsRef.current = sectionOrder
+        .map((id) => document.getElementById(id))
+        .filter(Boolean);
+    };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visibleEntry = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    let rafId = 0;
 
-        if (visibleEntry) {
-          const newActive = visibleEntry.target.getAttribute("id");
-          setActive((prev) => (prev === newActive ? prev : newActive));
-        }
-      },
-      {
-        threshold: [0.25, 0.6, 0.9],
-        rootMargin: "-20% 0px -20% 0px",
+    const updateMetrics = () => {
+      rafId = 0;
+      if (!sectionsRef.current.length) {
+        gatherSections();
       }
-    );
 
-    sections.forEach((section) => observer.observe(section));
+      const sections = sectionsRef.current;
+      if (!sections.length) return;
 
-    return () => observer.disconnect();
-  }, [sectionOrder]);
+      const navHeight = getNavHeight();
+      const offsetBuffer = 16;
+      let currentActive = sections[0].id;
 
-  useEffect(() => {
-    const updateProgress = () => {
+      for (const section of sections) {
+        const top = section.getBoundingClientRect().top - navHeight;
+        if (top <= offsetBuffer) {
+          currentActive = section.id;
+        } else {
+          break;
+        }
+      }
+
+      setActive((prev) => (prev === currentActive ? prev : currentActive));
+
       const scrollTop = window.scrollY;
       const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
       const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
       setScrollProgress(progress);
     };
 
-    updateProgress();
-    window.addEventListener("scroll", updateProgress, { passive: true });
+    const requestUpdate = () => {
+      if (!sectionsRef.current.length) {
+        gatherSections();
+      }
+      if (rafId) return;
+      rafId = requestAnimationFrame(updateMetrics);
+    };
+
+    gatherSections();
+    requestUpdate();
+
+    window.addEventListener("scroll", requestUpdate, { passive: true });
+    window.addEventListener("resize", requestUpdate);
 
     return () => {
-      window.removeEventListener("scroll", updateProgress);
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", requestUpdate);
+      window.removeEventListener("resize", requestUpdate);
     };
-  }, []);
+  }, [sectionOrder]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
